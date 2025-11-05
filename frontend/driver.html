@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Driver Live Tracker - Public Transport System</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+</head>
+<body>
+  <header>🚗 Driver Live Tracker</header>
+  <nav>
+    <a href="index.html">Home</a>
+    <a href="admin.html">Admin</a>
+    <a href="driver.html">Driver</a>
+  </nav>
+
+  <div class="container">
+    <h2>🧭 Driver Location Sharing</h2>
+    <p>Start sharing your live location and see your route on the map below.</p>
+
+    <div>
+      <label>Bus ID:</label>
+      <input id="busId" placeholder="e.g. TS09AB1234"><br><br>
+      <label>Route:</label>
+      <input id="route" placeholder="e.g. Hyderabad–Nizamabad"><br><br>
+      <button onclick="startSharing()">Start Sharing</button>
+      <button onclick="stopSharing()" style="margin-left:8px;">Stop Sharing</button>
+    </div>
+
+    <p id="status" style="margin-top:10px; color:#555;"></p>
+
+    <div id="map" style="height:500px; margin-top:20px; border-radius:8px;"></div>
+  </div>
+
+  <footer>© 2025 Cloud Transport Tracker</footer>
+
+  <script>
+    const API_BASE = 'http://localhost:3000/api';
+    let map, busMarker, routeLine, startMarker, endMarker;
+    let intervalId = null;
+
+    // 🗺️ Initialize Leaflet Map
+    map = L.map('map').setView([17.385, 78.4867], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(map);
+
+    function updateStatus(msg, ok = true) {
+      const el = document.getElementById('status');
+      el.textContent = msg;
+      el.style.color = ok ? 'green' : 'red';
+    }
+
+    async function startSharing() {
+      const busId = document.getElementById('busId').value.trim();
+      const route = document.getElementById('route').value.trim();
+      if (!busId || !route) return alert('Please enter both Bus ID and Route.');
+
+      updateStatus('🔄 Loading route details...', true);
+
+      // 1️⃣ Fetch existing bus data (to draw route)
+      try {
+        const res = await fetch(`${API_BASE}/buses/${busId}`);
+        const bus = await res.json();
+
+        if (bus.error) {
+          updateStatus('❌ Bus not found in database. Add via Admin first.', false);
+          return;
+        }
+
+        // Draw route, start, and end points
+        drawRouteOnMap(bus);
+        updateStatus('✅ Route loaded. Starting location sharing...', true);
+      } catch (err) {
+        console.error(err);
+        updateStatus('❌ Could not load route details.', false);
+        return;
+      }
+
+      // 2️⃣ Start sending live GPS location
+      sendLocation(busId, route);
+      intervalId = setInterval(() => sendLocation(busId, route), 60000); // every 1 min
+    }
+
+    function stopSharing() {
+      if (intervalId) clearInterval(intervalId);
+      updateStatus('⛔ Location sharing stopped.', false);
+    }
+
+    async function sendLocation(busId, route) {
+      if (!navigator.geolocation) {
+        updateStatus('❌ GPS not supported by browser.', false);
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(async pos => {
+        const { latitude, longitude } = pos.coords;
+        showBusMarker(latitude, longitude);
+
+        try {
+          const res = await fetch(`${API_BASE}/admin/add`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer admin123' },
+            body: JSON.stringify({ busId, route, latitude, longitude })
+          });
+
+          if (!res.ok) throw new Error("Backend rejected update");
+          updateStatus(`📍 Updated: ${latitude.toFixed(4)}, ${longitude.toFixed(4)}`);
+        } catch (err) {
+          console.error(err);
+          updateStatus('❌ Failed to send location to backend.', false);
+        }
+
+      }, err => {
+        console.error(err);
+        updateStatus('❌ GPS Permission Denied.', false);
+      });
+    }
+
+    function drawRouteOnMap(bus) {
+      // Clear previous layers
+      if (routeLine) map.removeLayer(routeLine);
+      if (startMarker) map.removeLayer(startMarker);
+      if (endMarker) map.removeLayer(endMarker);
+
+      // Draw route polyline (array of [lng, lat])
+      if (bus.routePath && bus.routePath.length > 0) {
+        const latlngs = bus.routePath.map(([lng, lat]) => [lat, lng]);
+        routeLine = L.polyline(latlngs, { color: 'blue', weight: 4, opacity: 0.7 }).addTo(map);
+        map.fitBounds(routeLine.getBounds());
+      }
+
+      // Add start & end markers
+      if (bus.startLat && bus.startLng) {
+        startMarker = L.marker([bus.startLat, bus.startLng], { title: "Start Point" })
+          .addTo(map).bindPopup(`Start: ${bus.startDisplay ?? bus.startName}`);
+      }
+      if (bus.endLat && bus.endLng) {
+        endMarker = L.marker([bus.endLat, bus.endLng], { title: "End Point" })
+          .addTo(map).bindPopup(`End: ${bus.endDisplay ?? bus.endName}`);
+      }
+    }
+
+    function showBusMarker(lat, lng) {
+      if (!busMarker) {
+        busMarker = L.marker([lat, lng], { title: 'Your Bus', draggable: false })
+          .addTo(map).bindPopup('<b>Your Bus</b><br>Live Location');
+      } else {
+        busMarker.setLatLng([lat, lng]);
+      }
+      map.setView([lat, lng], 14);
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard - Transport Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>🧑‍💼 Admin Dashboard</header>
+  <nav>
+    <a href="index.html">Home</a>
+    <a href="admin.html">Admin</a>
+    <a href="driver.html">Driver</a>
+  </nav>
+
+  <div class="container">
+    <h2>Manage Bus Data</h2>
+
+    <label>Admin Key:</label>
+    <input id="adminKey" type="password" placeholder="admin123"><br><br>
+
+    <label>Bus ID:</label>
+    <input id="busId" placeholder="TS09AB1234">
+    <label>Route:</label>
+    <input id="route" placeholder="Hyderabad–Nizamabad"><br><br>
+
+    <label>Start Location (city/stop):</label>
+    <input id="startName" placeholder="Hyderabad">
+    <label>End Location (city/stop):</label>
+    <input id="endName" placeholder="Nizamabad"><br><br>
+
+    <label>Current Latitude (optional):</label>
+    <input id="lat" type="number" step="any">
+    <label>Current Longitude (optional):</label>
+    <input id="lng" type="number" step="any"><br><br>
+
+    <button onclick="addBus()">Add / Update Bus</button>
+
+    <div id="stats" style="margin-top:20px; background:white; padding:10px; border-radius:8px;">
+      <b>Analytics:</b>
+      Total: <span id="total">0</span> | Active: <span id="active">0</span> | Last Updated: <span id="last">--</span>
+    </div>
+
+    <table id="table">
+      <thead>
+        <tr><th>Bus ID</th><th>Route</th><th>Start → End</th><th>Latitude</th><th>Longitude</th><th>Action</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <div class="table-note">Tip: If latitude/longitude are empty, use the Driver page to update live GPS every minute.</div>
+  </div>
+
+  <footer>© 2025 Cloud Transport Tracker</footer>
+
+  <script>
+    const API = 'http://localhost:3000/api';
+    const tbody = document.querySelector('#table tbody');
+
+    async function fetchBuses() {
+      const res = await fetch(API + '/buses');
+      const data = await res.json();
+      tbody.innerHTML = '';
+      data.forEach(b => {
+        const row = `<tr>
+          <td>${b.busId}</td>
+          <td>${b.route}</td>
+          <td>${b.startName ?? ''} → ${b.endName ?? ''}</td>
+          <td>${b.latitude ?? ''}</td>
+          <td>${b.longitude ?? ''}</td>
+          <td><button onclick="delBus('${b.busId}')">Delete</button></td></tr>`;
+        tbody.insertAdjacentHTML('beforeend', row);
+      });
+      document.getElementById('total').textContent = data.length;
+      document.getElementById('active').textContent = data.filter(x => x.latitude && x.longitude).length;
+      document.getElementById('last').textContent = new Date().toLocaleTimeString();
+    }
+
+    async function addBus() {
+      const adminKey = document.getElementById('adminKey').value.trim();
+      const busId = document.getElementById('busId').value.trim();
+      const route = document.getElementById('route').value.trim();
+      const startName = document.getElementById('startName').value.trim();
+      const endName = document.getElementById('endName').value.trim();
+      const latVal = document.getElementById('lat').value;
+      const lngVal = document.getElementById('lng').value;
+      const latitude = latVal ? parseFloat(latVal) : undefined;
+      const longitude = lngVal ? parseFloat(lngVal) : undefined;
+
+      if (!adminKey || !busId || !route || !startName || !endName) {
+        return alert('Please fill Admin Key, Bus ID, Route, Start and End.');
+      }
+
+      const res = await fetch(API + '/admin/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + adminKey },
+        body: JSON.stringify({ busId, route, latitude, longitude, startName, endName })
+      });
+      const out = await res.json();
+      if (out.error) alert('❌ ' + out.error); else alert('✅ Saved');
+      fetchBuses();
+    }
+
+    async function delBus(id) {
+      const adminKey = document.getElementById('adminKey').value.trim();
+      if (!adminKey) return alert('Admin key required.');
+      if (!confirm('Delete bus ' + id + '?')) return;
+      await fetch(API + '/admin/' + id, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + adminKey } });
+      fetchBuses();
+    }
+
+    fetchBuses();
+    setInterval(fetchBuses, 8000);
+  </script>
+</body>
+</html>

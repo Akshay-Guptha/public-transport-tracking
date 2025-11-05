@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Public Transport Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+</head>
+<body>
+  <header>🚍 Cloud-Based Public Transport Tracker</header>
+  <nav>
+    <a href="index.html">Home</a>
+    <a href="admin.html">Admin</a>
+    <a href="driver.html">Driver</a>
+  </nav>
+
+  <div class="container">
+    <h2>🗺️ Live Bus Map</h2>
+    <p>Search a route or view all buses with real road paths. Click markers for details.</p>
+    <input id="routeSearch" placeholder="Enter route (e.g. 7A)">
+    <button onclick="filterByRoute()">Search</button>
+    <button onclick="resetMap()">Show All</button>
+    <div id="map" style="height: 520px; margin-top: 15px; border-radius: 8px;"></div>
+  </div>
+
+  <footer>© 2025 Cloud Transport Tracker</footer>
+
+  <script>
+    const API = 'http://localhost:3000/api/buses'; // Change to EC2 IP in production
+    const map = L.map('map').setView([17.385, 78.4867], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(map);
+
+    let markers = new Map();
+    let routeLayers = [];
+    let allBuses = [];
+
+    function clearMap() {
+      markers.forEach(m => map.removeLayer(m));
+      markers.clear();
+      routeLayers.forEach(r => map.removeLayer(r));
+      routeLayers = [];
+    }
+
+    function render(buses) {
+      clearMap();
+      buses.forEach(bus => {
+        if (bus.latitude && bus.longitude) {
+          const html = `
+            <b>${bus.busId}</b><br>
+            Route: ${bus.route}<br>
+            Start: ${bus.startDisplay ?? bus.startName ?? ''}<br>
+            End: ${bus.endDisplay ?? bus.endName ?? ''}<br>
+            Updated: ${bus.updatedAt ? new Date(bus.updatedAt).toLocaleTimeString() : ''}
+          `;
+          const marker = L.marker([bus.latitude, bus.longitude]).addTo(map).bindPopup(html);
+          markers.set(bus.busId, marker);
+        }
+
+        // Draw road polyline if present
+        if (bus.routePath && bus.routePath.length) {
+          const latlngs = bus.routePath.map(([lng, lat]) => [lat, lng]);
+          const poly = L.polyline(latlngs, { color: 'blue', weight: 3, opacity: 0.8 }).addTo(map);
+          routeLayers.push(poly);
+        }
+
+        // Optional start/end pins
+        if (bus.startLat && bus.startLng) {
+          const s = L.circleMarker([bus.startLat, bus.startLng], { color: 'green', radius: 6 })
+            .addTo(map).bindPopup(`Start: ${bus.startDisplay ?? bus.startName ?? ''}`);
+          routeLayers.push(s);
+        }
+        if (bus.endLat && bus.endLng) {
+          const e = L.circleMarker([bus.endLat, bus.endLng], { color: 'red', radius: 6 })
+            .addTo(map).bindPopup(`End: ${bus.endDisplay ?? bus.endName ?? ''}`);
+          routeLayers.push(e);
+        }
+      });
+    }
+
+    async function fetchBuses() {
+      const res = await fetch(API);
+      allBuses = await res.json();
+      render(allBuses);
+    }
+
+    function filterByRoute() {
+      const q = document.getElementById('routeSearch').value.trim().toLowerCase();
+      if (!q) return;
+      render(allBuses.filter(b => (b.route || '').toLowerCase().includes(q)));
+    }
+
+    function resetMap() { render(allBuses); }
+
+    fetchBuses();
+    setInterval(fetchBuses, 15000);
+  </script>
+</body>
+</html>
